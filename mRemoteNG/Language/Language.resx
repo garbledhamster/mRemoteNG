@@ -641,6 +641,42 @@ See the Microsoft Support article at http://support.microsoft.com/kb/811833 for 
   <data name="HttpConnectFailed" xml:space="preserve">
     <value>HTTP Connect Failed!</value>
   </data>
+  <data name="HttpDefaultBrowserRequiresDirectConnection" xml:space="preserve">
+    <value>This connection uses an SSH tunnel. Clear Open in default browser to connect through the tunnel.</value>
+  </data>
+  <data name="OpenInDefaultBrowser" xml:space="preserve">
+    <value>Open in default browser</value>
+  </data>
+  <data name="PropertyDescriptionOpenInDefaultBrowser" xml:space="preserve">
+    <value>Open this address in your Windows default browser. The browser uses its own sign-in and certificate settings.</value>
+  </data>
+  <data name="HttpWebView2RuntimeMissing" xml:space="preserve">
+    <value>Microsoft Edge WebView2 Runtime is required. Install the Evergreen WebView2 Runtime and reopen the connection.</value>
+  </data>
+  <data name="HttpWebView2StartupFailed" xml:space="preserve">
+    <value>The web renderer could not start. Close this tab and reopen the connection to retry.</value>
+  </data>
+  <data name="HttpNavigationBlocked" xml:space="preserve">
+    <value>The new address was blocked. Web connections can only open HTTP and HTTPS pages. HTTPS connections require HTTPS.</value>
+  </data>
+  <data name="HttpCertificatePin" xml:space="preserve">
+    <value>Self-signed certificate SHA-256</value>
+  </data>
+  <data name="PropertyDescriptionHttpCertificatePin" xml:space="preserve">
+    <value>Enter the SHA-256 fingerprint obtained from the device administrator. The pin applies to this HTTPS host and port on this Windows account. Clear the field to remove it.</value>
+  </data>
+  <data name="HttpCertificatePinFormat" xml:space="preserve">
+    <value>Enter a SHA-256 fingerprint using 64 hexadecimal digits, with optional colons or spaces.</value>
+  </data>
+  <data name="HttpCertificatePinNeedsHttpsAddress" xml:space="preserve">
+    <value>Enter a valid HTTPS address before setting its certificate fingerprint.</value>
+  </data>
+  <data name="HttpCertificatePinNeedsDirectConnection" xml:space="preserve">
+    <value>This certificate fingerprint applies to the direct HTTPS address. Clear the fingerprint or connect directly.</value>
+  </data>
+  <data name="HttpCertificatePinInvalid" xml:space="preserve">
+    <value>The saved certificate fingerprint could not be used. Check the connection's certificate fingerprint and reopen the tab.</value>
+  </data>
   <data name="HttpConnectionFailed" xml:space="preserve">
     <value>Couldn't create new HTTP Connection!</value>
   </data>

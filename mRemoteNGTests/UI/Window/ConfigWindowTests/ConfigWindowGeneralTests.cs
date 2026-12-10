@@ -338,6 +338,12 @@ namespace mRemoteNGTests.UI.Window.ConfigWindowTests
                         nameof(ConnectionInfo.Port),
                         nameof(ConnectionInfo.RenderingEngine),
                     });
+                    if (!isContainer)
+                    {
+                        expectedProperties.Add(nameof(ConnectionInfo.OpenInDefaultBrowser));
+                        if (protocol == ProtocolType.HTTPS)
+                            expectedProperties.Add(nameof(ConnectionInfo.HttpsCertificateSha256));
+                    }
                     break;
                 case ProtocolType.PowerShell:
                     expectedProperties.AddRange(new[]

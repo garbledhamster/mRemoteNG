@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows.Forms;
 using mRemoteNG.App;
 using mRemoteNG.Connection.Protocol;
+using mRemoteNG.Connection.Protocol.Http;
 using mRemoteNG.Container;
 using mRemoteNG.Messages;
 using mRemoteNG.Properties;
@@ -22,12 +24,22 @@ namespace mRemoteNG.Connection
     {
         private readonly PanelAdder _panelAdder = new();
         private readonly List<string> _activeConnections = [];
+        private readonly Action<Uri> _launchDefaultBrowser;
 
         // The tabs of connections that are still being opened, before their protocol is attached, with the
         // connection from the tree that each one opens
         private readonly Dictionary<ConnectionTab, ConnectionInfo> _openingTabs = new();
 
         public IEnumerable<string> ActiveConnections => _activeConnections;
+
+        public ConnectionInitiator() : this(LaunchDefaultBrowser)
+        {
+        }
+
+        internal ConnectionInitiator(Action<Uri> launchDefaultBrowser)
+        {
+            _launchDefaultBrowser = launchDefaultBrowser;
+        }
 
         public bool SwitchToOpenConnection(ConnectionInfo connectionInfo)
         {
@@ -101,6 +113,12 @@ namespace mRemoteNG.Connection
                 }
 
                 StartPreConnectionExternalApp(connectionInfo);
+
+                if (WebConnectionAddress.IsWebProtocol(connectionInfo.Protocol) && connectionInfo.OpenInDefaultBrowser)
+                {
+                    OpenWebConnectionInDefaultBrowser(connectionInfo);
+                    return;
+                }
 
                 if (!force.HasFlag(ConnectionInfo.Force.DoNotJump))
                 {
@@ -305,6 +323,28 @@ namespace mRemoteNG.Connection
         }
 
         #region Private
+        private void OpenWebConnectionInDefaultBrowser(ConnectionInfo connectionInfo)
+        {
+            if (!string.IsNullOrWhiteSpace(connectionInfo.SSHTunnelConnectionName))
+            {
+                Runtime.MessageCollector.AddMessage(MessageClass.WarningMsg, Language.HttpDefaultBrowserRequiresDirectConnection);
+                return;
+            }
+
+            if (!WebConnectionAddress.TryCreate(connectionInfo.Hostname, connectionInfo.Protocol, connectionInfo.Port, out var address))
+            {
+                Runtime.MessageCollector.AddMessage(MessageClass.WarningMsg, Language.HttpFailedUrlBuild);
+                return;
+            }
+
+            _launchDefaultBrowser(address);
+        }
+
+        private static void LaunchDefaultBrowser(Uri address)
+        {
+            using var browser = Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true });
+        }
+
         private static void StartPreConnectionExternalApp(ConnectionInfo connectionInfo)
         {
             if (connectionInfo.PreExtApp == "") return;

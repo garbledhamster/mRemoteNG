@@ -34,6 +34,46 @@ namespace mRemoteNGTests.Connection
         }
 
         [Test]
+        public void CheckedWebConnectionLaunchesTheBrowserAndCreatesNoSession()
+        {
+            Uri opened = null;
+            var initiator = new ConnectionInitiator(uri => opened = uri);
+            var connection = new ConnectionInfo
+            {
+                Hostname = "host.local/admin",
+                Protocol = ProtocolType.HTTPS,
+                Port = 8443,
+                OpenInDefaultBrowser = true,
+            };
+
+            initiator.OpenConnection(connection);
+
+            Assert.That(opened?.AbsoluteUri, Is.EqualTo("https://host.local:8443/admin"));
+            Assert.That(initiator.ActiveConnections, Is.Empty);
+        }
+
+        [Test]
+        public void CheckedWebConnectionWithATunnelDoesNotLaunchDirectly()
+        {
+            var opened = false;
+            var initiator = new ConnectionInitiator(_ => opened = true);
+            var connection = new ConnectionInfo
+            {
+                Hostname = "host.local",
+                Protocol = ProtocolType.HTTP,
+                Port = 80,
+                SSHTunnelConnectionName = "Tunnel",
+                OpenInDefaultBrowser = true,
+            };
+
+            initiator.OpenConnection(connection);
+
+            Assert.That(opened, Is.False);
+            Assert.That(WaitForMessage(MessageClass.WarningMsg, timeoutMs: 1000)?.Text,
+                Does.Contain("SSH tunnel"));
+        }
+
+        [Test]
         public void OpenConnection_WithEmptyHostname_AddsWarningMessage()
         {
             // Arrange

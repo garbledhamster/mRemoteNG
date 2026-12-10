@@ -3160,6 +3160,42 @@ namespace mRemoteNG.Resources.Language {
                 return ResourceManager.GetString("HttpConnectFailed", resourceCulture);
             }
         }
+
+        internal static string HttpDefaultBrowserRequiresDirectConnection =>
+            ResourceManager.GetString(nameof(HttpDefaultBrowserRequiresDirectConnection), resourceCulture);
+
+        internal static string OpenInDefaultBrowser =>
+            ResourceManager.GetString(nameof(OpenInDefaultBrowser), resourceCulture);
+
+        internal static string PropertyDescriptionOpenInDefaultBrowser =>
+            ResourceManager.GetString(nameof(PropertyDescriptionOpenInDefaultBrowser), resourceCulture);
+
+        internal static string HttpWebView2RuntimeMissing =>
+            ResourceManager.GetString(nameof(HttpWebView2RuntimeMissing), resourceCulture);
+
+        internal static string HttpWebView2StartupFailed =>
+            ResourceManager.GetString(nameof(HttpWebView2StartupFailed), resourceCulture);
+
+        internal static string HttpNavigationBlocked =>
+            ResourceManager.GetString(nameof(HttpNavigationBlocked), resourceCulture);
+
+        internal static string HttpCertificatePin =>
+            ResourceManager.GetString(nameof(HttpCertificatePin), resourceCulture);
+
+        internal static string PropertyDescriptionHttpCertificatePin =>
+            ResourceManager.GetString(nameof(PropertyDescriptionHttpCertificatePin), resourceCulture);
+
+        internal static string HttpCertificatePinFormat =>
+            ResourceManager.GetString(nameof(HttpCertificatePinFormat), resourceCulture);
+
+        internal static string HttpCertificatePinNeedsHttpsAddress =>
+            ResourceManager.GetString(nameof(HttpCertificatePinNeedsHttpsAddress), resourceCulture);
+
+        internal static string HttpCertificatePinNeedsDirectConnection =>
+            ResourceManager.GetString(nameof(HttpCertificatePinNeedsDirectConnection), resourceCulture);
+
+        internal static string HttpCertificatePinInvalid =>
+            ResourceManager.GetString(nameof(HttpCertificatePinInvalid), resourceCulture);
         
         /// <summary>
         ///   Looks up a localized string similar to Couldn&apos;t create new HTTP Connection!.

@@ -78,6 +78,25 @@ public class XmlConnectionsRoundTripTests
 
     [Test]
     [Apartment(ApartmentState.STA)]
+    public void DefaultBrowserPreferenceSurvivesSaveAndLoad()
+    {
+        Assert.That(_connection.OpenInDefaultBrowser, Is.False);
+        _connection.OpenInDefaultBrowser = true;
+
+        var deserializer = new XmlConnectionsDeserializer(() => _root.PasswordString.ConvertToSecureString());
+        var loaded = deserializer.Deserialize(SaveLikeTheApp());
+        var connection = loaded.GetRecursiveChildList().Single(c => c.Name == "con1");
+        Assert.That(connection.OpenInDefaultBrowser, Is.True);
+
+        _connection.OpenInDefaultBrowser = false;
+        deserializer = new XmlConnectionsDeserializer(() => _root.PasswordString.ConvertToSecureString());
+        loaded = deserializer.Deserialize(SaveLikeTheApp());
+        connection = loaded.GetRecursiveChildList().Single(c => c.Name == "con1");
+        Assert.That(connection.OpenInDefaultBrowser, Is.False);
+    }
+
+    [Test]
+    [Apartment(ApartmentState.STA)]
     public void SavedColorAndColorInheritanceAreLoadedBack()
     {
         string savedXml = SaveLikeTheApp();

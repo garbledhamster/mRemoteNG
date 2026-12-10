@@ -1,376 +1,272 @@
 ﻿using System;
-using System.Windows.Forms;
-using Microsoft.Web.WebView2.WinForms;
-using Microsoft.Web.WebView2.Core;
-using mRemoteNG.Tools;
-using mRemoteNG.App;
-using mRemoteNG.UI.Tabs;
-using mRemoteNG.Resources.Language;
-using System.Runtime.Versioning;
-using System.Windows.Forms.VisualStyles;
+using System.ComponentModel;
+using System.Drawing;
 using System.IO;
+using System.Runtime.Versioning;
+using System.Threading;
 using System.Threading.Tasks;
-
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using mRemoteNG.App;
+using mRemoteNG.Messages;
+using mRemoteNG.Resources.Language;
+using mRemoteNG.Tools;
+using mRemoteNG.UI.Tabs;
 
 namespace mRemoteNG.Connection.Protocol.Http
 {
     [SupportedOSPlatform("windows")]
     public class HTTPBase : ProtocolBase
     {
-        #region Private Properties
+        private static readonly string BrowserDataFolder = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "mRemoteNG", "WebView2");
 
-        private Control _wBrowser;
-        private string _tabTitle;
-        protected string httpOrS;
-        protected int defaultPort;
-        private string _userDataFolder;
-        private CoreWebView2Environment? _webView2Environment;
-        private Task _webView2InitializationTask;
-
-        #endregion
-
-        #region Public Methods
-
-        protected HTTPBase(RenderingEngine renderingEngine)
+        private readonly SessionWebView _browser = new() { Dock = DockStyle.Fill };
+        private readonly Label _status = new()
         {
-            try
-            {
-                if (renderingEngine == RenderingEngine.EdgeChromium)
-                {
-                    // Create a unique user data folder for each WebView2 instance
-                    // This prevents session sharing between multiple HTTP/HTTPS connections
-                    _userDataFolder = Path.Combine(
-                        Path.GetTempPath(),
-                        "mRemoteNG_WebView2",
-                        Guid.NewGuid().ToString()
-                    );
-                    
-                    Control = new Microsoft.Web.WebView2.WinForms.WebView2()
-                    {
-                        Dock = DockStyle.Fill,
-                    };
-                }
-                else
-                {
-                    Control = new WebBrowser();
-                }
-            }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpConnectionFailed, ex);
-            }
+            AutoSize = true,
+            Dock = DockStyle.Top,
+            Padding = new Padding(8),
+            BackColor = SystemColors.Window,
+            ForeColor = SystemColors.WindowText,
+            Visible = false,
+        };
+
+        private string _tabTitle;
+        private bool _connected;
+        private bool _secureNavigation;
+        private WebCertificatePin _certificatePin;
+        private int _closing;
+
+        protected HTTPBase()
+        {
+            // Both saved legacy and Edge connections use the system's serviced WebView2 runtime.
+            var container = new Panel();
+            container.Controls.Add(_browser);
+            container.Controls.Add(_status);
+            Control = container;
         }
 
         public override bool Initialize()
         {
-            base.Initialize();
-
-            try
-            {
-                if (InterfaceControl.Parent is ConnectionTab objConnectionTab) _tabTitle = objConnectionTab.TabText;
-            }
-            catch (Exception)
-            {
-                _tabTitle = "";
-            }
-
-            try
-            {
-                _wBrowser = Control;
-
-                if (InterfaceControl.Info.RenderingEngine == RenderingEngine.EdgeChromium)
-                {
-                    Microsoft.Web.WebView2.WinForms.WebView2 edge = (Microsoft.Web.WebView2.WinForms.WebView2)_wBrowser;
-                    edge.CoreWebView2InitializationCompleted += Edge_CoreWebView2InitializationCompleted;
-                    
-                    // Initialize WebView2 with unique user data folder asynchronously
-                    _webView2InitializationTask = InitializeWebView2Async(edge);
-                }
-                else
-                {
-                    WebBrowser objWebBrowser = (WebBrowser)_wBrowser;
-                    objWebBrowser.ScrollBarsEnabled = true;
-
-                    // http://stackoverflow.com/questions/4655662/how-to-ignore-script-errors-in-webbrowser
-                    objWebBrowser.ScriptErrorsSuppressed = true;
-
-                    objWebBrowser.Navigated += WBrowser_Navigated;
-                    objWebBrowser.DocumentTitleChanged += WBrowser_DocumentTitleChanged;
-                }
-
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpSetPropsFailed, ex);
+            if (!base.Initialize())
                 return false;
-            }
-        }
 
-        private async Task InitializeWebView2Async(Microsoft.Web.WebView2.WinForms.WebView2 webView2)
-        {
-            try
-            {
-                // Create the WebView2 environment with a unique user data folder
-                _webView2Environment = await CoreWebView2Environment.CreateAsync(null, _userDataFolder);
-                
-                // Initialize the WebView2 control with the custom environment
-                await webView2.EnsureCoreWebView2Async(_webView2Environment);
-                
-                // Prevent popups from opening in new windows
-                webView2.CoreWebView2.NewWindowRequested += CoreWebView2_NewWindowRequested;
-            }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpSetPropsFailed, ex);
-            }
+            _tabTitle = (InterfaceControl.Parent as ConnectionTab)?.TabText;
+            return true;
         }
 
         public override bool Connect()
         {
-            try
+            var connection = InterfaceControl.Info;
+            if (!WebConnectionAddress.TryCreate(connection.Hostname, connection.Protocol, connection.Port, out var address))
             {
-                if (InterfaceControl.Info.RenderingEngine == RenderingEngine.EdgeChromium)
-                {
-                    var webView2 = (Microsoft.Web.WebView2.WinForms.WebView2)_wBrowser;
-                    
-                    // Wait for WebView2 initialization to complete before connecting
-                    if (_webView2InitializationTask != null && !_webView2InitializationTask.IsCompleted)
-                    {
-                        // Schedule navigation after initialization completes
-                        _webView2InitializationTask.ContinueWith(t =>
-                        {
-                            if (t.IsCompletedSuccessfully && webView2.CoreWebView2 != null)
-                            {
-                                // Use Invoke to ensure we're on the UI thread
-                                if (webView2.InvokeRequired)
-                                {
-                                    webView2.Invoke(new Action(() => webView2.Source = new Uri(GetUrl())));
-                                }
-                                else
-                                {
-                                    webView2.Source = new Uri(GetUrl());
-                                }
-                            }
-                            else if (t.IsFaulted)
-                            {
-                                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpConnectFailed, t.Exception);
-                            }
-                        }, 
-                        // Use UI thread scheduler if available, otherwise use default
-                        System.Threading.SynchronizationContext.Current != null 
-                            ? TaskScheduler.FromCurrentSynchronizationContext() 
-                            : TaskScheduler.Default);
-                    }
-                    else if (webView2.CoreWebView2 != null)
-                    {
-                        // WebView2 is already initialized, navigate immediately
-                        webView2.Source = new Uri(GetUrl());
-                    }
-                }
-                else
-                {
-                    ((WebBrowser)_wBrowser).Navigate(GetUrl());
-
-                }
-
-                base.Connect();
+                ShowError(Language.HttpFailedUrlBuild);
                 return true;
             }
+
+            _secureNavigation = address.Scheme == Uri.UriSchemeHttps;
+            try
+            {
+                var fingerprint = WebCertificatePinStore.Get(InterfaceControl.OriginalInfo ?? connection);
+                if (fingerprint.Length > 0)
+                {
+                    if (InterfaceControl.SSHTunnelInfo != null)
+                    {
+                        ShowError(Language.HttpCertificatePinNeedsDirectConnection);
+                        return true;
+                    }
+
+                    _certificatePin = new WebCertificatePin(address, fingerprint);
+                }
+            }
             catch (Exception ex)
             {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpConnectFailed, ex);
-                return false;
+                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpCertificatePinInvalid, ex);
+                ShowError(Language.HttpCertificatePinInvalid);
+                return true;
             }
+
+            _ = InitializeAndNavigateAsync(address);
+            return true;
         }
 
-        private void CoreWebView2_NewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
-        {
-            // Suppress the popup (prevent it from opening in a new window)
-            e.Handled = true;
-        }
-
-        #endregion
-
-        #region Private Methods
-
-        private string GetUrl()
+        private async Task InitializeAndNavigateAsync(Uri address)
         {
             try
             {
-                string strHost = InterfaceControl.Info.Hostname;
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: BrowserDataFolder);
+                if (IsClosing)
+                    return;
 
-                if (InterfaceControl.Info.Port != defaultPort)
+                var profile = environment.CreateCoreWebView2ControllerOptions();
+                profile.ProfileName = "session-" + Guid.NewGuid().ToString("N");
+                profile.IsInPrivateModeEnabled = true;
+                await _browser.EnsureCoreWebView2Async(environment, profile);
+                if (IsClosing)
+                    return;
+
+                _browser.AllowExternalDrop = false;
+                var webView = _browser.CoreWebView2;
+                webView.Settings.AreHostObjectsAllowed = false;
+                webView.Settings.IsWebMessageEnabled = false;
+                webView.Settings.IsPasswordAutosaveEnabled = false;
+                webView.Settings.IsGeneralAutofillEnabled = false;
+                webView.NewWindowRequested += (_, e) => e.Handled = true;
+                webView.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+                webView.NavigationStarting += OnNavigationStarting;
+                webView.NavigationCompleted += OnNavigationCompleted;
+                webView.DocumentTitleChanged += OnDocumentTitleChanged;
+                webView.ServerCertificateErrorDetected += OnServerCertificateError;
+                webView.ProcessFailed += OnProcessFailed;
+                if (_certificatePin != null)
                 {
-                    if (strHost.EndsWith("/"))
+                    // WebView2 caches an allowed certificate by host. Keep all requests from
+                    // this private profile within the approved HTTPS origin (including its port).
+                    webView.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+                    webView.WebResourceRequested += (_, e) =>
                     {
-                        strHost = strHost[..^1];
-                    }
-
-                    if (strHost.Contains(httpOrS + "://") == false)
-                    {
-                        strHost = httpOrS + "://" + strHost;
-                    }
-
-                    strHost = strHost + ":" + InterfaceControl.Info.Port;
+                        if (!_certificatePin.AllowsUri(e.Request.Uri))
+                            e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", string.Empty);
+                    };
                 }
-                else
-                {
-                    if (strHost.Contains(httpOrS + "://") == false)
-                        strHost = httpOrS + "://" + strHost;
-                }
-
-                return strHost;
+                webView.Navigate(address.AbsoluteUri);
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                ShowError(Language.HttpWebView2RuntimeMissing);
+            }
+            catch (Exception ex) when (IsClosing)
+            {
+                // Closing the tab cancels pending WebView2 initialization.
+                System.Diagnostics.Debug.WriteLine(ex);
             }
             catch (Exception ex)
             {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpFailedUrlBuild, ex);
-                return string.Empty;
+                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpWebView2StartupFailed, ex);
+                ShowError(Language.HttpWebView2StartupFailed);
             }
         }
 
-        #endregion
-
-        #region Events
-
-        private void Edge_CoreWebView2InitializationCompleted(object sender, Microsoft.Web.WebView2.Core.CoreWebView2InitializationCompletedEventArgs e)
+        private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var address) ||
+                (address.Scheme != Uri.UriSchemeHttps && (address.Scheme != Uri.UriSchemeHttp || _secureNavigation)) ||
+                !string.IsNullOrEmpty(address.UserInfo) || (_certificatePin != null && !_certificatePin.AllowsUri(e.Uri)))
+            {
+                e.Cancel = true;
+                ShowError(Language.HttpNavigationBlocked);
+                return;
+            }
+
+            _status.Visible = false;
+        }
+
+        private void OnServerCertificateError(object sender, CoreWebView2ServerCertificateErrorDetectedEventArgs e)
+        {
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+            if (_certificatePin == null || e.ErrorStatus != CoreWebView2WebErrorStatus.CertificateIsInvalid || IsClosing)
+                return;
+
+            try
+            {
+                using var certificate = e.ServerCertificate.ToX509Certificate2();
+                if (_certificatePin.Matches(certificate, e.RequestUri, DateTimeOffset.UtcNow))
+                    e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+            }
+            catch (System.Security.Cryptography.CryptographicException ex)
+            {
+                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpCertificatePinInvalid, ex);
+            }
+        }
+
+        private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            if (IsClosing)
+                return;
+
             if (!e.IsSuccess)
             {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpFailedUrlBuild, e.InitializationException);
+                if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                    ShowError($"{Language.HttpConnectFailed} ({e.WebErrorStatus})");
+                return;
             }
-        }
 
-        private void WBrowser_Navigated(object sender, WebBrowserNavigatedEventArgs e)
-        {
-            if (_wBrowser is not WebBrowser objWebBrowser) return;
-
-            // This can only be set once the WebBrowser control is shown, it will throw a COM exception otherwise.
-            objWebBrowser.AllowWebBrowserDrop = false;
-
-            objWebBrowser.Navigated -= WBrowser_Navigated;
-        }
-
-        private void WBrowser_DocumentTitleChanged(object sender, EventArgs e)
-        {
-            try
+            if (!_connected)
             {
-                if (InterfaceControl.Parent is not ConnectionTab tabP) return;
-                string shortTitle;
-                if (((WebBrowser)_wBrowser).DocumentTitle.Length >= 15)
-                {
-                    shortTitle = ((WebBrowser)_wBrowser).DocumentTitle[..10] + "...";
-                }
-                else
-                {
-                    shortTitle = ((WebBrowser)_wBrowser).DocumentTitle;
-                }
-
-                if (!string.IsNullOrEmpty(_tabTitle))
-                {
-                   tabP.TabText = _tabTitle + @" - " + shortTitle;
-                }
-                else
-                {
-                   tabP.TabText = shortTitle;
-                }
+                _connected = true;
+                base.Connect();
             }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace(Language.HttpDocumentTileChangeFailed, ex);
-            }
+            _status.Visible = false;
         }
 
-        #endregion
+        private void OnDocumentTitleChanged(object sender, object e)
+        {
+            if (IsClosing || InterfaceControl.Parent is not ConnectionTab tab ||
+                string.IsNullOrWhiteSpace(_browser.CoreWebView2.DocumentTitle))
+                return;
 
-        #region Cleanup
+            var title = _browser.CoreWebView2.DocumentTitle;
+            if (title.Length > 80)
+                title = title[..79] + "…";
+            tab.TabText = string.IsNullOrEmpty(_tabTitle) ? title : $"{_tabTitle} - {title}";
+        }
+
+        private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
+                CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+                ShowError(Language.HttpWebView2StartupFailed);
+        }
+
+        private bool IsClosing => Volatile.Read(ref _closing) != 0 || Control.IsDisposed || _browser.IsDisposed;
+
+        private void ShowError(string message)
+        {
+            if (IsClosing)
+                return;
+
+            _status.Text = message;
+            _status.Visible = true;
+            Runtime.MessageCollector.AddMessage(MessageClass.WarningMsg, message);
+        }
 
         public override void Close()
         {
-            try
-            {
-                // Wait for initialization to complete before disposing (non-blocking approach)
-                if (_webView2InitializationTask != null && !_webView2InitializationTask.IsCompleted)
-                {
-                    // Create a continuation to dispose after initialization completes
-                    var cleanupTask = _webView2InitializationTask.ContinueWith(_ => 
-                    {
-                        DisposeWebView2Environment();
-                    }, TaskScheduler.Default); // Use default scheduler to avoid UI thread issues
-                    
-                    // Give it a reasonable time to complete, but don't block indefinitely
-                    // Using a background thread to avoid blocking UI thread
-                    Task.Run(() =>
-                    {
-                        if (!cleanupTask.Wait(TimeSpan.FromSeconds(2)))
-                        {
-                            // Initialization is taking too long, log and continue
-                            Runtime.MessageCollector.AddMessage(mRemoteNG.Messages.MessageClass.WarningMsg, 
-                                "WebView2 initialization did not complete in time during cleanup");
-                        }
-                    });
-                }
-                else
-                {
-                    DisposeWebView2Environment();
-                }
-            }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace("Error during HTTPBase cleanup", ex);
-            }
-            
-            base.Close();
+            if (Interlocked.Exchange(ref _closing, 1) == 0)
+                base.Close();
         }
 
-        private void DisposeWebView2Environment()
+        private sealed class SessionWebView : WebView2
         {
-            try
+            protected override void Dispose(bool disposing)
             {
-                // There is no Dispose method for CoreWebView2Environment, so just set to null
-                _webView2Environment = null;
-                
-                // Clean up the temporary user data folder
-                if (!string.IsNullOrEmpty(_userDataFolder) && Directory.Exists(_userDataFolder))
+                if (disposing && !IsDisposed)
                 {
                     try
                     {
-                        // Verify the path is within the expected temp directory for safety
-                        string tempPath = Path.GetTempPath();
-                        string fullUserDataPath = Path.GetFullPath(_userDataFolder);
-                        
-                        if (fullUserDataPath.StartsWith(Path.GetFullPath(tempPath), StringComparison.OrdinalIgnoreCase) &&
-                            fullUserDataPath.Contains("mRemoteNG_WebView2"))
-                        {
-                            Directory.Delete(_userDataFolder, true);
-                        }
+                        CoreWebView2?.Profile.Delete();
                     }
                     catch (Exception ex)
                     {
-                        // Log but don't throw - cleanup is best effort
-                        Runtime.MessageCollector.AddExceptionStackTrace("Failed to clean up WebView2 user data folder", ex);
+                        System.Diagnostics.Debug.WriteLine(ex);
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                Runtime.MessageCollector.AddExceptionStackTrace("Error disposing WebView2 environment", ex);
+
+                base.Dispose(disposing);
             }
         }
 
-        #endregion
-
-        #region Enums
-
         public enum RenderingEngine
         {
-            [LocalizedAttributes.LocalizedDescription(nameof(Language.HttpInternetExplorer))]
+            // Retain the serialized value for files created with older versions.
+            [Browsable(false)]
+            [LocalizedAttributes.LocalizedDescription(nameof(Language.HttpCEF))]
             IE = 1,
 
             [LocalizedAttributes.LocalizedDescription(nameof(Language.HttpCEF))]
             EdgeChromium = 2
         }
-
-        #endregion
     }
 }

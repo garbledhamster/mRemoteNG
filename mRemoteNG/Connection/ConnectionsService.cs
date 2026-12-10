@@ -10,6 +10,7 @@ using mRemoteNG.Config.Connections.Multiuser;
 using mRemoteNG.Config.DataProviders;
 using mRemoteNG.Config.Putty;
 using mRemoteNG.Connection.Protocol;
+using mRemoteNG.Connection.Protocol.Http;
 using mRemoteNG.Messages;
 using mRemoteNG.Security;
 using mRemoteNG.Tools;
@@ -67,6 +68,9 @@ namespace mRemoteNG.Connection
         {
             try
             {
+                if (WebConnectionAddress.IsWebProtocol(protocol))
+                    return CreateQuickWebConnection(connectionString, protocol);
+
                 UriBuilder uriBuilder = new()
                 {
                     Scheme = "dummyscheme"
@@ -119,6 +123,30 @@ namespace mRemoteNG.Connection
                 Runtime.MessageCollector.AddExceptionMessage(Language.QuickConnectFailed, ex);
                 return null;
             }
+        }
+
+        private static ConnectionInfo CreateQuickWebConnection(string connectionString, ProtocolType protocol)
+        {
+            var defaultPort = protocol == ProtocolType.HTTPS ? 443 : 80;
+            if (!WebConnectionAddress.TryCreate(connectionString, protocol, defaultPort, out var address))
+            {
+                Runtime.MessageCollector.AddMessage(MessageClass.WarningMsg, Language.HttpFailedUrlBuild);
+                return null;
+            }
+
+            var connection = new ConnectionInfo();
+            connection.CopyFrom(DefaultConnectionInfo.Instance);
+            connection.Name = Properties.OptionsTabsPanelsPage.Default.IdentifyQuickConnectTabs
+                ? string.Format(Language.Quick, address.IdnHost)
+                : address.IdnHost;
+            connection.Protocol = protocol;
+            connection.Hostname = address.AbsoluteUri;
+            connection.Port = address.Port;
+            connection.Username = string.Empty;
+            if (string.IsNullOrEmpty(connection.Panel))
+                connection.Panel = Language.General;
+            connection.IsQuickConnect = true;
+            return connection;
         }
 
         /// <summary>

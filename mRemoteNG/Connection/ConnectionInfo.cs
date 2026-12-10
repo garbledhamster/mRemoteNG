@@ -32,6 +32,7 @@ namespace mRemoteNG.Connection
     {
         private ConnectionInfoInheritance _inheritance;
         private readonly Dictionary<string, string> _pluginProperties = new(StringComparer.OrdinalIgnoreCase);
+        private const string OpenInDefaultBrowserKey = "mRemoteNG.Web.OpenInDefaultBrowser";
 
         #region Public Properties
 
@@ -71,6 +72,18 @@ namespace mRemoteNG.Connection
 
         [Browsable(false)]
         public IReadOnlyDictionary<string, string> PluginProperties => _pluginProperties;
+
+        internal bool OpenInDefaultBrowser
+        {
+            get => bool.TryParse(GetPluginProperty(OpenInDefaultBrowserKey), out var enabled) && enabled;
+            set => SetPluginProperty(OpenInDefaultBrowserKey, value ? bool.TrueString : null);
+        }
+
+        internal string HttpsCertificateSha256
+        {
+            get => WebCertificatePinStore.Get(this);
+            set => WebCertificatePinStore.Set(this, value);
+        }
 
         #endregion
 
